@@ -2,6 +2,8 @@
 const $ = s => document.querySelector(s);
 const view = $('#view'), sheet = $('#sheet');
 const glyphs = {
+ chat:'M5 4h14q2 0 2 2v9q0 2-2 2H9l-5 4v-4q-1.5-.4-1.5-2V6Q2.5 4 5 4ZM7 9h10M7 12.5h6',
+ float:'M19 9V5a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h4M12 12h9v8h-9z',
  lock:'M6 10h12q2 0 2 2v8q0 2-2 2H6q-2 0-2-2v-8q0-2 2-2ZM7 10V7a5 5 0 0 1 10 0v3m-5 5v2',
  home:'M3 10 12 2.8 21 10v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z',
  calendar:'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2ZM7.5 3v4m9-4v4M3 10h18m-13 5h.3m3.7 0h.3m3.7 0h.3M8 18h.3m3.7 0h.3',
@@ -80,6 +82,7 @@ function initial(){
 let db;
 try {db=JSON.parse(localStorage.getItem(STORE))}catch{storageOK=false}
 db ||= initial();
+if(db.timer.end||db.timer.remaining!==db.timer.minutes*60)page='focus';
 function save(){
  if(!storageOK)return;
  try {localStorage.setItem(STORE,JSON.stringify(db))}catch{storageOK=false;warnStorage()}
@@ -374,29 +377,193 @@ function stats(){
  return `<div><span style="color:${color}">${icon(k)}${name}</span><span>${hours(sum(subset))}</span></div>`
  }).join('')||'<p>No plans this week</p>'}</section>${sampleBar()}</div>`;
 }
-const remaining=()=>db.timer.end?Math.max(0,Math.ceil((db.timer.end-Date.now())/1000)):db.timer.remaining;
-const clockText=s=>Math.floor(s/60).toString().padStart(2,'0')+':'+pad(s%60);
+const validMinutes=m=>Number.isInteger(m)&&m>=1&&m<=1440;
+const remaining=()=>db.timer.end?Math.min(db.timer.minutes*60,Math.max(0,Math.ceil((db.timer.end-Date.now())/1000))):db.timer.remaining;
+const clockText=s=>(s>=3600?Math.floor(s/3600)+':':'')+pad(Math.floor(s/60)%60)+':'+pad(s%60);
+const presets=[15,25,50];
+const timerBusy=()=>!!db.timer.end||db.timer.remaining!==db.timer.minutes*60;
+const timerLabel=()=>db.timer.end?'Focusing':timerBusy()?'Paused':'Ready';
+const endLabel=()=>{const d=new Date(db.timer.end);return 'Ends '+timeOf(pad(d.getHours())+':'+pad(d.getMinutes()))};
+const companionApps=[
+ {key:'discord',name:'Discord',url:'https://discord.com/channels/@me',
+  path:'M8.5 3.6c-1.9.3-3.7 1-5 1.8A21 21 0 0 0 1 17.3c1.5 1.3 3.2 2.2 5.2 2.8l1.2-1.9-1.8-1 .6-.5c3.7 1.7 7.9 1.7 11.6 0l.7.5-1.9 1 1.2 1.9c2-.6 3.7-1.5 5.2-2.8.1-4-1-8-3.2-11.9a15 15 0 0 0-4.5-1.8l-.6 1.3a15 15 0 0 0-5.5 0ZM6.4 12.3a1.95 2.25 0 1 1 3.9 0 1.95 2.25 0 1 1-3.9 0Zm7.2 0a1.95 2.25 0 1 1 3.9 0 1.95 2.25 0 1 1-3.9 0Z'},
+ {key:'messenger',name:'Messenger',url:'https://www.facebook.com/messages/',
+  path:'M12 1C5.7 1 1 5.6 1 11.6c0 3.1 1.3 5.8 3.5 7.7l.2 3.1c.1.6.6.8 1.2.6l3.2-1.5a13 13 0 0 0 2.9.4c6.3 0 11-4.5 11-10.3S18.3 1 12 1Zm-6 13.6 3.8-6.1q.7-1 1.8-.3l2.9 2.2 4.1-3q.6-.4.4.3l-3.9 6.1q-.7 1-1.8.3l-2.9-2.2-4 3q-.7.5-.4-.3Z'}
+];
+const chatIcon=a=>`<svg class="chat-symbol ${a.key}" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="${a.path}"/></svg>`;
+const showChat=a=>!Array.isArray(db.chatApps)||db.chatApps.includes(a.key);
+function chatDock(){
+ const apps=companionApps.filter(showChat);
+ if(!apps.length)return '';
+ return `<div class="chat-dock" role="group" aria-label="Chat shortcuts">${apps.map(a=>`<a href="${a.url}" target="_blank" rel="noopener noreferrer" aria-label="Open ${a.name}" title="Open ${a.name}">${chatIcon(a)}<span>${a.name}</span></a>`).join('')}</div>`;
+}
+function chatSettings(failed=false){
+ modal('Chat beside the timer',`<p class="chat-lead">Choose which shortcuts appear next to your timer. Each opens the app or its website.</p>
+ <div class="chat-picks">${companionApps.map(a=>`<label>${chatIcon(a)}${a.name}<input type="checkbox" role="switch" data-chat="${a.key}" ${showChat(a)?'checked':''}></label>`).join('')}</div>
+ ${failed?'<p role="alert">This browser couldn’t float the timer. The countdown will keep running when you switch apps.</p>':''}
+ <div class="chat-guide"><h3>Keep the timer in view</h3>
+ ${canFloat()&&!failed?'<p>Tap <b>Float timer</b> before opening a chat. Your phone controls where the window appears.</p>':''}
+ <p>On supported Android phones, open recent apps, tap the moove icon, choose <b>Split screen</b>, then select Discord or Messenger.</p>
+ <p>If your phone only shows one app at a time, switch back to moove to see the time left. Your messages stay in the chat app.</p></div>
+ <button class="gold chat-done" data-act="close">Done</button>`);
+}
+function durationDialog(){
+ if(timerBusy())return;
+ const m=db.timer.minutes;
+ modal('Custom duration',`<form id="duration-form" novalidate>
+ <div class="pair"><label>Hours<input type="number" name="hours" min="0" max="24" step="1" inputmode="numeric" placeholder="0" value="${Math.floor(m/60)||''}"></label>
+ <label>Minutes<input type="number" name="minutes" min="0" max="1440" step="1" inputmode="numeric" placeholder="0" value="${m%60||''}"></label></div>
+ <p id="duration-summary" aria-live="polite"></p>
+ <button class="gold" type="submit">Set duration</button></form>`);
+ durationValue();
+ const field=$('#duration-form input[name="minutes"]');
+ field.focus();field.select();
+}
+function durationValue(){
+ const f=$('#duration-form');
+ const h=f.elements.namedItem('hours'),m=f.elements.namedItem('minutes');
+ const total=Number(h.value)*60+Number(m.value);
+ const ok=validMinutes(total)&&[h,m].every(n=>!n.validity.badInput&&/^\d*$/.test(n.value));
+ const out=$('#duration-summary');
+ out.textContent=ok?hours(total)+' total · '+clockText(total*60):'Use whole numbers from 1 minute to 24 hours in total.';
+ out.classList.toggle('invalid',!ok);
+ return ok?total:0;
+}
+function setDuration(m){
+ if(timerBusy()||!validMinutes(m))return;
+ db.timer=blankTimer(m,db.timer.task);
+ save();render();
+}
+function toggleTimer(){
+ const t=db.timer;
+ if(t.end){
+  const s=remaining();
+  if(!s){tick();return}
+  t.remaining=s;t.end=0;
+ }else t.end=Date.now()+t.remaining*1000;
+ save();render();
+}
+function dial(t,s){
+ const pct=s*100/(t.minutes*60);
+ const label=t.end?endLabel():timerBusy()?hours(t.minutes)+' session':'Tap to edit';
+ return `<div class="orb${t.end?' running':''}">
+ <svg class="orbit" viewBox="0 0 240 240" aria-hidden="true">
+ <defs><linearGradient id="orbit-ink" x1="0" y1="0" x2="1" y2=".92"><stop stop-color="#ffedb9"/><stop offset=".5" stop-color="#efab49"/><stop offset=".86" stop-color="#ffe192"/><stop offset="1" stop-color="#fff9d5"/></linearGradient></defs>
+ <circle class="ticks" cx="120" cy="120" r="116" pathLength="360" stroke-dasharray=".8 5.2"/>
+ <circle class="scale" cx="120" cy="120" r="116" pathLength="360" stroke-dasharray="1 29"/>
+ <circle class="track" cx="120" cy="120" r="106"/>
+ <circle class="fill" cx="120" cy="120" r="106" pathLength="100" transform="rotate(-90 120 120)" stroke-dasharray="${pct} 100"/>
+ <circle class="spark" cx="120" cy="14" r="4" transform="rotate(${pct*3.6} 120 120)"/>
+ </svg>
+ <div class="digits"><span class="phase">${timerLabel()}</span>
+ <span id="time" role="timer" class="${t.minutes>=60?'long':''}">${clockText(s)}</span>
+ <span class="timer-hint">${label}</span></div>
+ ${timerBusy()?'':'<button type="button" class="dial-edit" data-act="custom" aria-label="Edit timer duration"></button>'}
+ </div>`;
+}
 function focus(){
- const t=db.timer,s=remaining(),ongoing=t.end||s!==t.minutes*60;
+ const t=db.timer,s=remaining(),ongoing=timerBusy(),other=!presets.includes(t.minutes);
  const opts=db.items.map(findNext).filter(Boolean).filter(a=>!a.done||a.id===t.task);
- return `<div class="inner narrow">${heading('Focus','')}<div class="focus-panel panel"><div class="focus-art"></div>
- <div class="timer-choices">${[15,25,50].map(m=>`<button data-act="length" data-i="${m}" aria-pressed="${t.minutes===m}" ${ongoing?'disabled':''}>${m} min</button>`).join('')}</div>
- ${ring(s*100/(t.minutes*60),'<span id="time">'+clockText(s)+'</span>',230)}
- <div class="select timer-select"><select aria-label="Focus task" id="focus-task" ${ongoing?'disabled':''}><option value="">Open focus session</option>${opts.map(a=>`<option value="${a.id}" ${a.id===t.task?'selected':''}>${esc(a.title)}</option>`).join('')}</select>${icon('down',16)}</div>
+ const todayTime=hours(db.sessions.filter(a=>a.date===today).reduce((n,a)=>n+a.min,0));
+ return `<section class="focus-view">
+ <div class="page-head"><button class="short-home" aria-label="Back to home" data-act="home">${icon('home',21)}</button><h1>Focus</h1><span class="focus-log">${icon('timer',18)}${todayTime} today</span>
+ <button data-act="chats" class="chat-config">${icon('chat',18)}Chat apps</button></div>
+ <div class="focus-panel panel">
+ <div class="focus-art" aria-hidden="true"></div>
+ <div class="focus-stage">${dial(t,s)}${chatDock()}</div>
+ <div class="focus-controls">
+ <div class="timer-choices" role="group" aria-label="Session length">${presets.map(m=>`<button data-act="length" data-i="${m}" aria-pressed="${t.minutes===m}" ${ongoing?'disabled':''}>${m} min</button>`).join('')}<button data-act="custom" aria-label="Custom duration" aria-pressed="${other}" ${ongoing?'disabled':''}>${other?hours(t.minutes):'Custom'}${icon('pen',15)}</button></div>
+ <div class="select timer-select"><select aria-label="Focus task" id="focus-task" ${ongoing?'disabled':''}><option value="">Open focus session</option>${opts.map(a=>`<option value="${esc(a.id)}" ${a.id===t.task?'selected':''}>${esc(a.title)}</option>`).join('')}</select>${icon('down',16)}</div>
  <div class="actions"><button class="gold" data-act="timer">${icon(t.end?'pause':'play',19)}${t.end?'Pause':ongoing?'Resume':'Start focus'}</button>${btn('reset','Reset timer','reset','event-btn')}</div>
- <p>Today · ${hours(db.sessions.filter(a=>a.date===today).reduce((n,a)=>n+a.min,0))} focused</p></div></div>`;
+ <button class="float-action" data-act="${canFloat()?'float':'chats'}">${icon('float',19)}<span>${floating?'Close floating timer':canFloat()?'Float timer':'Split screen help'}</span></button>
+ </div></div></section>`;
+}
+// Paint only the clock into a local video stream. No chat content, camera or microphone is used.
+let floating=null;
+function canFloat(){
+ if(typeof HTMLCanvasElement==='undefined'||!HTMLCanvasElement.prototype.captureStream||typeof HTMLVideoElement==='undefined')return false;
+ const video=HTMLVideoElement.prototype;
+ return !!((document.pictureInPictureEnabled&&video.requestPictureInPicture)||video.webkitSetPresentationMode);
+}
+function drawFloat(){
+ if(!floating)return;
+ if(db.timer.end)floating.completed=false;
+ const {ctx,track}=floating;
+ const t=db.timer,seconds=remaining();
+ ctx.fillStyle='#09141d';ctx.fillRect(0,0,576,304);
+ const light=ctx.createRadialGradient(288,152,16,288,152,302);
+ light.addColorStop(0,'#e4a75624');light.addColorStop(1,'#e4a75600');
+ ctx.fillStyle=light;ctx.fillRect(0,0,576,304);
+ ctx.textAlign='center';ctx.fillStyle='#efc679';ctx.font='bold 31px DM, sans-serif';
+ ctx.fillText('moove  ·  '+(floating.completed?'Complete':timerLabel()),288,63);
+ ctx.font='bold '+(t.minutes>=60?106:136)+'px DM, sans-serif';
+ ctx.fillStyle='#fff6dd';ctx.shadowColor='#ffbb67a8';ctx.shadowBlur=22;
+ ctx.fillText(clockText(floating.completed?0:seconds),288,201,542);ctx.shadowBlur=0;
+ ctx.font='31px DM, sans-serif';ctx.fillStyle='#e3d9c3';
+ ctx.fillText(t.end?endLabel():hours(t.minutes)+(floating.completed?' focused':' session'),288,262);
+ ctx.fillStyle='#36414a';ctx.fillRect(0,293,576,11);ctx.fillStyle='#f6c76b';ctx.fillRect(0,293,576*seconds/(t.minutes*60),11);
+ track.requestFrame?.();
+}
+function syncFloat(){
+ const el=$('[data-act="float"] span');
+ if(el)el.textContent=floating?'Close floating timer':'Float timer';
+}
+function releaseFloat(player){
+ if(!floating||floating.player!==player)return;
+ const {track}=floating;
+ floating=null;
+ track.stop();player.pause();player.srcObject=null;player.remove();syncFloat();
+}
+async function toggleFloat(){
+ if(floating){
+  const player=floating.player;
+  try{
+   if(document.pictureInPictureElement===player)await document.exitPictureInPicture();
+   else if(player.webkitPresentationMode==='picture-in-picture')player.webkitSetPresentationMode('inline');
+  }catch{}
+  releaseFloat(player);return;
+ }
+ const player=document.createElement('video');
+ try{
+  const canvas=document.createElement('canvas');canvas.width=576;canvas.height=304;
+  const ctx=canvas.getContext('2d',{alpha:false});
+  const stream=canvas.captureStream(2);
+  const track=stream.getVideoTracks()[0];
+  floating={player,ctx,track};
+  player.muted=true;player.playsInline=true;player.className='float-source';
+  player.setAttribute('aria-hidden','true');player.srcObject=stream;
+  document.body.append(player);
+  player.addEventListener('leavepictureinpicture',()=>releaseFloat(player),{once:true});
+  player.addEventListener('webkitpresentationmodechanged',()=>{if(player.webkitPresentationMode==='inline')releaseFloat(player)});
+  track.addEventListener('ended',()=>releaseFloat(player));
+  drawFloat();
+  await player.play();
+  if(floating?.player!==player)return;
+  if(document.pictureInPictureEnabled&&player.requestPictureInPicture)await player.requestPictureInPicture();
+  else if(player.webkitSupportsPresentationMode?.('picture-in-picture'))player.webkitSetPresentationMode('picture-in-picture');
+  else throw Error('Picture in Picture unavailable');
+  syncFloat();
+ }catch{releaseFloat(player);if(page==='focus')chatSettings(true)}
 }
 function tick(){
  const t=db.timer,s=remaining();
  if(t.end&&s===0){
- db.sessions.push({date:keyOf(new Date(t.end)),min:t.minutes});db.timer=blankTimer(t.minutes,t.task);save();
- if(page==='focus'||page==='stats')render();notice('Focus session complete');return;
+  if(floating)floating.completed=true;
+  db.sessions.push({date:keyOf(new Date(t.end)),min:t.minutes});
+  db.timer=blankTimer(t.minutes,t.task);save();
+  if(page==='focus'||page==='stats')render();else tick();
+  notice('Focus session complete');return;
  }
  if($('#time')){
- $('#time').textContent=clockText(s);$('.focus-panel .fill').setAttribute('stroke-dasharray',(100*s/(t.minutes*60))+' 100');
+  const pct=100*s/(t.minutes*60);
+  $('#time').textContent=clockText(s);
+  $('.orbit .fill').setAttribute('stroke-dasharray',pct+' 100');
+  $('.orbit .spark').setAttribute('transform','rotate('+pct*3.6+' 120 120)');
  }
  if($('#mini'))$('#mini').textContent=t.end&&page!=='focus'?clockText(s):'';
+ drawFloat();
 }
+
 function render(){
  navigation();
  view.innerHTML=({home,calendar,tasks,stats,focus})[page]();
@@ -489,7 +656,7 @@ function validData(data){
  if(data.archivedTasks!==undefined&&(!Number.isSafeInteger(data.archivedTasks)||data.archivedTasks<0||data.archivedTasks>1e9))return false;
  const ids=new Set();
  return typeof data.name==='string'&&data.name.length<=NAME_LIMIT&&[0,1].includes(data.first)&&typeof data.military==='boolean'&&typeof data.capacity==='number'&&data.capacity>=.5&&data.capacity<=168&&
- Array.isArray(data.sessions)&&data.sessions.every(t=>validDate(t.date)&&[15,25,50].includes(t.min))&&Array.isArray(data.items)&&data.items.every(a=>{
+ Array.isArray(data.sessions)&&data.sessions.every(t=>validDate(t.date)&&validMinutes(t.min))&&Array.isArray(data.items)&&data.items.every(a=>{
  if(typeof a.id!=='string'||!/^[a-z0-9]{1,80}$/.test(a.id)||ids.has(a.id))return false;
  ids.add(a.id);
  return typeof a.title==='string'&&a.title.length<=120&&typeof a.notes==='string'&&a.notes.length<=3000&&validDate(a.date)&&
@@ -502,7 +669,7 @@ async function restoreFile(file){
  try{
  const b=JSON.parse(await file.text());
  if(!['moove','Zoltraak','Tsuki'].includes(b.app)||b.version!==1||!validData(b.data))throw Error();
- pendingRestore={...b.data,timer:blankTimer()};
+ pendingRestore={...b.data,timer:blankTimer(validMinutes(b.data.timer?.minutes)?b.data.timer.minutes:25)};
  modal('Restore backup?',`<p>Replace this device’s plans, rank and settings with the backup containing ${b.data.items.length} plans? The current timer will reset.</p><div class="pair"><button data-act="settings" class="secondary">Cancel</button><button data-act="confirm-restore" class="gold">Restore</button></div>`);
  }catch{if($('#import-error'))$('#import-error').textContent='Could not read this file. Choose a valid moove backup.'}
 }
@@ -563,8 +730,12 @@ document.addEventListener('click',e=>{
  case 'confirm-clean':return removeItems(()=>{db.items=db.items.filter(a=>!a.sample)},'Samples removed');
  case 'undo':if(undo)undo();undo=null;$('#toast').hidden=true;return;
  case 'close':sheet.close();return;
- case 'length':case 'reset':db.timer=blankTimer(Number(i)||db.timer.minutes,db.timer.task);save();break;
- case 'timer':if(db.timer.end){db.timer.remaining=remaining();db.timer.end=0}else db.timer.end=Date.now()+db.timer.remaining*1000;save();break;
+ case 'custom':return durationDialog();
+ case 'length':return setDuration(Number(i));
+ case 'reset':db.timer=blankTimer(db.timer.minutes,db.timer.task);save();break;
+ case 'timer':return toggleTimer();
+ case 'chats':return chatSettings();
+ case 'float':return toggleFloat();
  case 'export':exportData();return;
  case 'import':$('#restore').click();return;
  case 'confirm-restore':if(pendingRestore){db=pendingRestore;pendingRestore=null;save();sheet.close();route('home');notice('Backup restored')}return;
@@ -574,17 +745,27 @@ document.addEventListener('click',e=>{
  render();
 });
 document.addEventListener('input',e=>{
+ if(e.target.closest('#duration-form'))durationValue();
  if(e.target.closest('#name-form'))e.target.setCustomValidity('');
  if(e.target.id==='query'){query=e.target.value;$('#results').innerHTML=results()}
  if(e.target.closest('#plan-form'))updateForm();
 });
 document.addEventListener('change',e=>{
  const t=e.target;
+ if(t.dataset.chat){
+  db.chatApps=Array.from(sheet.querySelectorAll('input[data-chat]:checked'),n=>n.dataset.chat);
+  save();render();return;
+ }
  if(t.id==='focus-task'){db.timer.task=t.value;save()}
  if(t.id==='restore'){restoreFile(t.files[0]);t.value=''}
 });
 document.addEventListener('submit',e=>{
  e.preventDefault();
+ if(e.target.id==='duration-form'){
+  const m=durationValue();
+  if(m){sheet.close();setDuration(m)}
+  return;
+ }
  if(e.target.id==='plan-form')return submitPlan(e.target);
  if(e.target.id==='name-form'){
  const input=e.target.elements.namedItem('name');

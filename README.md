@@ -33,6 +33,14 @@ Launch moove from its new icon while still online. Tap the settings gear and wai
 - GitHub project sites under the same hostname share a browser origin. Only host trusted code under that hostname. Use a dedicated hostname for stronger isolation.
 - If you see the project description instead of the planner, check that `index.html` sits at the top level of your publishing source. If offline setup fails, confirm the site uses HTTPS and that all app files were uploaded with their original names, then reload while online.
 
+## Focus mode
+
+Select **Custom** or tap the idle clock. Enter hours and minutes, or enter all your minutes in the second field. The total can be 1 minute to 24 hours. Pause to take a break or use Reset to change an active duration. Completed sessions count toward Insights.
+
+Turn the phone sideways for the wide layout. Under **Chat apps**, show or hide Discord and Messenger individually. The shortcuts open each service separately and require internet access. The timer works offline.
+
+On devices that support it, use **Float timer** before opening chat. If the browser limits background video, the floating clock may refresh less often. Return to moove for the current time. On compatible Android devices you can also select moove in recent apps, choose **Split screen**, then open your chat app.
+
 ## Maintaining this copy
 
 The package is a static website. The manifest and offline worker support a repository subfolder. When updating app files, increase the RELEASE value in `planner-sw.js` and publish all changed files together. Open the app online and reopen after the new worker activates. The bundled font licenses are in `fonts.txt`.
