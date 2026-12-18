@@ -37,9 +37,17 @@ Launch moove from its new icon while still online. Tap the settings gear and wai
 
 Select **Custom** or tap the idle clock. Enter hours and minutes, or enter all your minutes in the second field. The total can be 1 minute to 24 hours. Pause to take a break or use Reset to change an active duration. Completed sessions count toward Insights.
 
-Turn the phone sideways for the wide layout. Under **Chat apps**, show or hide Discord and Messenger individually. The shortcuts open each service separately and require internet access. The timer works offline.
+## Discord and personal chats
 
-On devices that support it, use **Float timer** before opening chat. If the browser limits background video, the floating clock may refresh less often. Return to moove for the current time. On compatible Android devices you can also select moove in recent apps, choose **Split screen**, then open your chat app.
+Tap **Discord** on the Focus screen. Paste a Discord text channel link and select **Open chat in Focus**. Use **Join chat** to choose a guest name or sign in when prompted by WidgetBot. Enter a message in the widget. The timer stays above the channel in portrait and alongside it in landscape. Press the close button to return to the full clock. Only the last channel link is saved locally on that device, separately from backups.
+
+An administrator must first [configure WidgetBot](https://docs.widgetbot.io/tutorial/) in the Discord server and choose appropriate access and posting permissions. Review channel visibility before enabling the integration. The live widget requires internet and communicates with WidgetBot when you open it. Sign-in requirements and posting access depend on that service and server. moove never asks for Discord credentials or tokens.
+
+For personal Discord messages and Messenger, use your device’s split screen where supported or tap **Float timer** before switching apps. Their private inboxes open separately.
+
+## Alarm music
+
+The timer plays an original melody when it finishes. Choose **Alarm** to preview a tune and adjust the volume. Set the volume to zero for a silent finish. **Stop alarm** dismisses the end screen. Music is synthesized on the device, so no connection is needed. Start the timer with the app open and media volume up. If you reload mid-session, tap **Enable sound**. Phone lock screens and background restrictions can prevent audio or delay playback.
 
 ## Maintaining this copy
 

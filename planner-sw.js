@@ -1,5 +1,5 @@
 // Increase RELEASE when publishing a new set of files.
-const RELEASE = '2';
+const RELEASE = '3';
 const BASE = self.registration.scope;
 const PREFIX = 'moove:' + encodeURIComponent(BASE) + ':';
 const CACHE = PREFIX + RELEASE;

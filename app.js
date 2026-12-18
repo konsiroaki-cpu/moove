@@ -2,6 +2,7 @@
 const $ = s => document.querySelector(s);
 const view = $('#view'), sheet = $('#sheet');
 const glyphs = {
+ bell:'M5 11a7 7 0 1 1 14 0v2c0 1.5 1 2.5 2 4H3c1-1.5 2-2.5 2-4zM10 20q2 3 4 0M12 2v2',
  chat:'M5 4h14q2 0 2 2v9q0 2-2 2H9l-5 4v-4q-1.5-.4-1.5-2V6Q2.5 4 5 4ZM7 9h10M7 12.5h6',
  float:'M19 9V5a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h4M12 12h9v8h-9z',
  lock:'M6 10h12q2 0 2 2v8q0 2-2 2H6q-2 0-2-2v-8q0-2 2-2ZM7 10V7a5 5 0 0 1 10 0v3m-5 5v2',
@@ -392,21 +393,273 @@ const companionApps=[
 ];
 const chatIcon=a=>`<svg class="chat-symbol ${a.key}" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="${a.path}"/></svg>`;
 const showChat=a=>!Array.isArray(db.chatApps)||db.chatApps.includes(a.key);
+const roomKey=STORE+'.discord-channel';
+let currentRoom='';
+function parseRoom(value){
+ const matched=String(value||'').trim().match(/^https:\/\/(?:(?:(?:www|ptb|canary)\.)?discord\.com|e\.widgetbot\.io)\/channels\/([1-9]\d{14,19})\/([1-9]\d{14,19})(?:\/\d{15,20})?\/?(?:[?#][^\s]*)?$/i);
+ return matched?matched[1]+'/'+matched[2]:'';
+}
+function rememberedRoom(){
+ try{return parseRoom(localStorage.getItem(roomKey))}catch{return ''}
+}
 function chatDock(){
  const apps=companionApps.filter(showChat);
  if(!apps.length)return '';
- return `<div class="chat-dock" role="group" aria-label="Chat shortcuts">${apps.map(a=>`<a href="${a.url}" target="_blank" rel="noopener noreferrer" aria-label="Open ${a.name}" title="Open ${a.name}">${chatIcon(a)}<span>${a.name}</span></a>`).join('')}</div>`;
+ return `<div class="chat-dock" role="group" aria-label="Chat apps">${apps.map(a=>`<button type="button" data-act="${a.key}" aria-label="Open ${a.name}" title="Open ${a.name}">${chatIcon(a)}<span>${a.name}</span></button>`).join('')}</div>`;
 }
 function chatSettings(failed=false){
- modal('Chat beside the timer',`<p class="chat-lead">Choose which shortcuts appear next to your timer. Each opens the app or its website.</p>
+ modal('Chat beside the timer',`${failed?'<p role="alert">This browser couldn’t open a floating timer. You can use split screen on supported devices.</p>':''}
+ <button class="room-pick" data-act="discord">${chatIcon(companionApps[0])}<span><b>Discord channel</b><small>Chat here with WidgetBot</small></span>${icon('chat',22)}</button>
+ <button class="room-pick" data-act="messenger">${chatIcon(companionApps[1])}<span><b>Messenger &amp; Discord DMs</b><small>Use split screen or a floating timer</small></span>${icon('float',21)}</button>
+ <h3 class="pick-heading">Show beside the timer</h3>
  <div class="chat-picks">${companionApps.map(a=>`<label>${chatIcon(a)}${a.name}<input type="checkbox" role="switch" data-chat="${a.key}" ${showChat(a)?'checked':''}></label>`).join('')}</div>
- ${failed?'<p role="alert">This browser couldn’t float the timer. The countdown will keep running when you switch apps.</p>':''}
- <div class="chat-guide"><h3>Keep the timer in view</h3>
- ${canFloat()&&!failed?'<p>Tap <b>Float timer</b> before opening a chat. Your phone controls where the window appears.</p>':''}
- <p>On supported Android phones, open recent apps, tap the moove icon, choose <b>Split screen</b>, then select Discord or Messenger.</p>
- <p>If your phone only shows one app at a time, switch back to moove to see the time left. Your messages stay in the chat app.</p></div>
  <button class="gold chat-done" data-act="close">Done</button>`);
 }
+function personalChats(){
+ modal('Personal chats',`<p>Private inboxes open in their own app or website. Your focus session keeps running.</p>
+ <div class="chat-guide"><h3>Use split screen on Android</h3>
+ <p>On supported phones, open recent apps, tap the moove icon and choose <b>Split screen</b>. Pick Messenger or Discord for the other half.</p>
+ ${canFloat()?`<button class="secondary" data-act="personal-float">${icon('float',18)}${floating?'Close floating timer':'Float timer over chat'}</button>`:''}</div>
+ <div class="outside-chats">${[...companionApps].reverse().map(a=>`<a target="_blank" rel="noopener noreferrer" href="${a.url}">${chatIcon(a)}Open ${a.key==='discord'?'Discord DMs':a.name} separately</a>`).join('')}</div>
+ <button class="link channel-link" data-act="discord">Chat in a Discord channel here</button>`);
+}
+function setChatHeight(){
+ if(!$('#focus-chat'))return;
+ const v=window.visualViewport;
+ if(v){
+  view.style.setProperty('--chat-h',v.height+'px');
+  view.style.setProperty('--chat-y',v.offsetTop+'px');
+  $('.focus-view').classList.toggle('typing',v.height<310&&window.innerHeight-v.height>70);
+ }
+}
+window.visualViewport?.addEventListener('resize',setChatHeight);
+window.visualViewport?.addEventListener('scroll',setChatHeight);
+function roomSetup(){
+ const old=rememberedRoom();
+ return `<div class="room-body"><form id="room-form" autocomplete="off" novalidate>
+ <h3>Chat in a Discord channel</h3>
+ <p>Use a server where an admin has enabled <a href="https://docs.widgetbot.io/tutorial/" target="_blank" rel="noopener noreferrer">WidgetBot</a>. In Discord, copy the text channel’s link.</p>
+ <label>Discord channel link<input name="channel" inputmode="url" spellcheck="false" autocapitalize="none" type="url" required maxlength="480" placeholder="https://discord.com/channels/…" value="${old?'https://discord.com/channels/'+old:''}"></label>
+ <div id="channel-error" role="alert"></div>
+ <button type="submit" class="gold">Open chat in Focus</button>
+ <p class="room-privacy">Opening chat shares the channel IDs with WidgetBot. moove saves the link on this device. Tap <b>Join chat</b> when connected. Server permissions control who can post.</p>
+ ${old?'<button type="button" class="link forget-room" data-act="forget-room">Forget saved channel</button>':''}
+ <button type="button" class="link channel-link" data-act="messenger">Personal DMs and Messenger</button>
+ </form></div>`;
+}
+// WidgetBot embed-api. Only the chat iframe receives these events.
+const widgetOrigin='https://e.widgetbot.io';
+function roomCommand(event,data){
+ const frame=$('#focus-chat iframe');
+ if(!frame?.contentWindow)return;
+ frame.contentWindow.postMessage(JSON.stringify({widgetbot:true,id:frame.dataset.api,event,data}),widgetOrigin);
+}
+window.addEventListener('message',ev=>{
+ if(ev.origin!==widgetOrigin||typeof ev.data!=='string')return;
+ const frame=$('#focus-chat iframe');
+ if(!frame||ev.source!==frame.contentWindow)return;
+ let cmd;
+ try{cmd=JSON.parse(ev.data)}catch{return}
+ if(!cmd?.widgetbot||cmd.id!==frame.dataset.api)return;
+ const join=$('[data-act="join-room"]');
+ if(!join)return;
+ if(['signIn','alreadySignedIn','signOut'].includes(cmd.event)){
+  const signedIn=cmd.event!=='signOut';
+  join.dataset.signed=signedIn?'yes':'no';
+  join.textContent=signedIn?'Sign out':'Join chat';
+ }
+ if(cmd.event==='ready'){
+  join.disabled=false;
+  roomCommand('setChatVisible',true);
+ }
+});
+function openRoom(edit=false,selected=''){
+ if(sheet.open)sheet.close();
+ if(page!=='focus')return;
+ const section=$('.focus-view');
+ let panel=$('#focus-chat');
+ if(!panel){
+  panel=document.createElement('aside');panel.id='focus-chat';
+  panel.setAttribute('aria-label','Discord chat');
+  section.append(panel);
+ }
+ currentRoom=edit?'':(selected||rememberedRoom());
+ const active=!!currentRoom, offline=navigator.onLine===false;
+ section.classList.add('with-chat');window.scrollTo(0,0);
+ setChatHeight();
+ panel.innerHTML=`<div class="room-head">${chatIcon(companionApps[0])}<h2>Discord</h2>
+ ${active?`<button data-act="room-edit">Change</button>`:''}
+ ${btn('close-room','Close chat','close')}</div>
+ ${active?`<div class="room-feed">${offline?`<div class="room-offline"><h3>Chat needs internet</h3><p>Your focus timer and music still work offline.</p></div>`:''}</div>
+ <div class="room-foot">${offline?'<span>Via WidgetBot</span>':'<button data-act="join-room" disabled>Join chat</button>'}<button data-act="reload-room">Retry</button><a href="https://discord.com/channels/${currentRoom}" target="_blank" rel="noopener noreferrer">Open separately</a></div>`:roomSetup()}`;
+ if(active&&!offline){
+  const frame=document.createElement('iframe');
+  frame.title='Discord server chat via WidgetBot';
+  frame.setAttribute('referrerpolicy','strict-origin');
+  frame.setAttribute('allow','clipboard-write; fullscreen');
+  frame.dataset.api=crypto.randomUUID?.()||String(Date.now());
+  frame.src=widgetOrigin+'/channels/'+currentRoom+'?api='+frame.dataset.api;
+  panel.querySelector('.room-feed').append(frame);
+ }
+ panel.querySelector('[data-act="close-room"]').focus({preventScroll:true});
+}
+function connectRoom(form){
+ const room=parseRoom(form.elements.namedItem('channel').value);
+ if(!room){
+  $('#channel-error').textContent='Paste a Discord server channel link. Invite links and private messages can’t open here.';
+  return;
+ }
+ try{localStorage.setItem(roomKey,'https://discord.com/channels/'+room)}catch{notice('Channel link could not be saved')}
+ openRoom(false,room);
+}
+function closeRoom(){
+ currentRoom='';
+ $('#focus-chat')?.remove();
+ $('.focus-view')?.classList.remove('with-chat','typing');
+ ($('[data-act="discord"]')||$('[data-act="chats"]'))?.focus({preventScroll:true});
+}
+
+// Each melody is generated offline and scheduled on the audio clock when the user starts the timer.
+const scores=[
+ {name:'Sunrise bells',step:.41,low:[50,47,43,45],notes:[74,78,81,85,83,81,78,74,79,83,86,90,88,85,81,86]},
+ {name:'Moonlit keys',step:.53,low:[45,41,48,43],notes:[69,72,76,79,77,72,69,65,67,72,76,79,74,71,67,72]},
+ {name:'Pixel bloom',step:.31,low:[48,45,41,43],notes:[72,79,84,79,81,84,88,84,89,88,84,81,79,83,86,84]}
+];
+function alarmPrefs(){
+ const p=db.alarm||{};
+ return {tone:Number.isInteger(p.tone)&&scores[p.tone]?p.tone:0,
+  volume:Number.isInteger(p.volume)&&p.volume>=0&&p.volume<=100?p.volume:65};
+}
+function melody(index){
+ const {step,notes,low}=scores[index],rate=24000;
+ const samples=new Float32Array(Math.ceil((step*16+1.9)*rate));
+ function note(key,at,level,decay,bass=false){
+  const offset=Math.round(at*rate),freq=440*2**((key-69)/12);
+  const length=Math.min(samples.length-offset,Math.ceil(5.8*decay*rate));
+  for(let i=0;i<length;i++){
+   const t=i/rate,x=t*freq*2*Math.PI;
+   let wave=Math.sin(x);
+   if(!bass){
+    if(index===0)wave+=.34*Math.sin(2.005*x)+.12*Math.sin(3.009*x);
+    if(index===1)wave+=.23*Math.sin(2*x)+.15*Math.sin(3*x)+.1*Math.sin(x*.5);
+    if(index===2)wave+=.28*Math.sin(3*x)+.14*Math.sin(5*x);
+   }
+   const env=Math.min(1,t/(bass ? .04 : .012))*Math.exp(-t/decay)*Math.min(1,(length-i)/480);
+   samples[offset+i]+=wave*level*env;
+  }
+ }
+ low.forEach((key,i)=>{note(key,step*i*4,.21,step*1.8,true);note(key+7,step*(i*4+1),.14,step*1.4,true)});
+ notes.forEach((key,i)=>{note(key,i*step,.43,i===15 ? .5 : step*.77);note(key,i*step+step*.72,.082,step*.67)});
+ let peak=.01;
+ for(const v of samples)peak=Math.max(peak,Math.abs(v));
+ for(let i=0;i<samples.length;i++)samples[i]*=.90/peak;
+ return {samples,rate};
+}
+let soundContext=null,alarmSound=null,audition=null,ringDialog=null,armedUntil=0;
+const musicBuffers=new Map();
+function enableSound(){
+ try{
+  const Audio=window.AudioContext||window.webkitAudioContext;
+  if(!Audio)return false;
+  if(!soundContext||soundContext.state==='closed')soundContext=new Audio();
+  if(soundContext.state!=='running')soundContext.resume().catch(()=>soundIssue());
+  return true;
+ }catch{return false}
+}
+function soundIssue(){
+ const error=$('#music-error');
+ if(error)error.textContent='Sound is unavailable. Check media volume and browser audio permissions.';
+ else if(page==='focus')notice('Tap Alarm and preview a melody to enable sound.');
+}
+function stopVoice(voice){
+ if(!voice)return;
+ voice.src.onended=null;
+ try{voice.src.stop()}catch{}
+ voice.src.disconnect();voice.gain.disconnect();
+}
+function stopPreview(){
+ stopVoice(audition);audition=null;
+ const b=$('[data-act="listen"]');
+ if(b)b.innerHTML=icon('play',17)+'Preview';
+}
+function disarm(){
+ stopVoice(alarmSound);alarmSound=null;armedUntil=0;
+}
+function soundVoice(prefs,deadline,playCount){
+ const ctx=soundContext;
+ if(!musicBuffers.has(prefs.tone)){
+  const {samples,rate}=melody(prefs.tone);
+  const buffer=ctx.createBuffer(1,samples.length,rate);
+  buffer.getChannelData(0).set(samples);musicBuffers.set(prefs.tone,buffer);
+ }
+ const src=ctx.createBufferSource(),gain=ctx.createGain();
+ src.buffer=musicBuffers.get(prefs.tone);
+ gain.gain.value=prefs.volume/100;
+ src.loop=playCount>1;src.connect(gain);gain.connect(ctx.destination);
+ const start=ctx.currentTime+Math.max(.015,(deadline-Date.now())/1000);
+ src.start(start,0,src.buffer.duration*playCount);
+ return {src,gain,start};
+}
+function armAlarm(){
+ disarm();
+ const prefs=alarmPrefs();
+ if(!db.timer.end||!prefs.volume)return;
+ if(!enableSound()){if(document.createElement)soundIssue();return}
+ try{
+  alarmSound=soundVoice(prefs,db.timer.end,2);armedUntil=db.timer.end;
+ }catch{soundIssue()}
+}
+function alarmCaption(){
+ if(!alarmPrefs().volume)return 'Muted';
+ if(db.timer.end&&!armedUntil)return 'Enable sound';
+ return 'Alarm';
+}
+function soundMenu(){
+ stopPreview();
+ const prefs=alarmPrefs();
+ modal('Focus alarm',`<form id="music-form">
+ <label>Alarm music<span class="select"><select name="tone" id="tone">${scores.map((s,i)=>`<option value="${i}" ${i===prefs.tone?'selected':''}>${s.name}</option>`).join('')}</select>${icon('down',16)}</span></label>
+ <label for="volume"><span class="volume-row">Volume<output id="loudness">${prefs.volume?prefs.volume+'%':'Muted'}</output></span>
+ <input name="volume" aria-label="Alarm volume" id="volume" type="range" min="0" max="100" value="${prefs.volume}"></label>
+ <p>Keep moove open and your media volume up. Your phone may silence the alarm when it locks or puts the app to sleep.</p>
+ <div id="music-error" role="alert"></div>
+ <div class="pair"><button type="button" class="secondary" data-act="listen" ${prefs.volume?'':'disabled'}>${icon('play',17)}Preview</button><button class="gold" type="submit">Save alarm</button></div>
+ </form>`);
+}
+function musicChoice(){return {tone:Number($('#tone').value),volume:Number($('#volume').value)}}
+function previewMusic(){
+ if(audition){stopPreview();return}
+ if(!enableSound()){soundIssue();return}
+ try{
+  const prefs=musicChoice();
+  if(!prefs.volume)return;
+  $('#music-error').textContent='';
+  audition=soundVoice(prefs,0,1);
+  audition.src.onended=stopPreview;
+  $('[data-act="listen"]').innerHTML=icon('pause',17)+'Stop';
+ }catch{soundIssue()}
+}
+function finishAlarm(timer){
+ if(!document.createElement){disarm();return}
+ stopPreview();
+ if(Date.now()-timer.end>90000){disarm();notice('Focus session complete');return}
+ const prefs=alarmPrefs();
+ if(prefs.volume&&soundContext){
+  if(soundContext.state!=='running')soundContext.resume().catch(()=>{});
+  if(armedUntil!==timer.end||!alarmSound||alarmSound.start>soundContext.currentTime+.35){
+   disarm();
+   try{alarmSound=soundVoice(prefs,0,2)}catch{}
+  }
+ }
+ if(ringDialog?.open)return;
+ const d=document.createElement('dialog');d.id='finished-music';d.setAttribute('aria-labelledby','finished-title');
+ d.innerHTML=`<div class="finish-icon">${icon('bell',34)}</div><h2 id="finished-title">Focus complete</h2><p>${hours(timer.minutes)} added to Insights</p>
+ <button class="gold" type="button" autofocus>${prefs.volume&&alarmSound?'Stop alarm':'Done'}</button>`;
+ d.querySelector('button').onclick=()=>d.close();
+ d.addEventListener('close',()=>{disarm();d.remove();ringDialog=null},{once:true});
+ document.body.append(d);ringDialog=d;d.showModal();
+}
+
 function durationDialog(){
  if(timerBusy())return;
  const m=db.timer.minutes;
@@ -441,7 +694,7 @@ function toggleTimer(){
   if(!s){tick();return}
   t.remaining=s;t.end=0;
  }else t.end=Date.now()+t.remaining*1000;
- save();render();
+ armAlarm();save();render();
 }
 function dial(t,s){
  const pct=s*100/(t.minutes*60);
@@ -475,7 +728,8 @@ function focus(){
  <div class="timer-choices" role="group" aria-label="Session length">${presets.map(m=>`<button data-act="length" data-i="${m}" aria-pressed="${t.minutes===m}" ${ongoing?'disabled':''}>${m} min</button>`).join('')}<button data-act="custom" aria-label="Custom duration" aria-pressed="${other}" ${ongoing?'disabled':''}>${other?hours(t.minutes):'Custom'}${icon('pen',15)}</button></div>
  <div class="select timer-select"><select aria-label="Focus task" id="focus-task" ${ongoing?'disabled':''}><option value="">Open focus session</option>${opts.map(a=>`<option value="${esc(a.id)}" ${a.id===t.task?'selected':''}>${esc(a.title)}</option>`).join('')}</select>${icon('down',16)}</div>
  <div class="actions"><button class="gold" data-act="timer">${icon(t.end?'pause':'play',19)}${t.end?'Pause':ongoing?'Resume':'Start focus'}</button>${btn('reset','Reset timer','reset','event-btn')}</div>
- <button class="float-action" data-act="${canFloat()?'float':'chats'}">${icon('float',19)}<span>${floating?'Close floating timer':canFloat()?'Float timer':'Split screen help'}</span></button>
+ <div class="focus-tools"><button type="button" class="alarm-action" data-act="music" title="Focus alarm" aria-label="Focus alarm">${icon('bell',18)}<span>${alarmCaption()}</span></button>
+ <button class="float-action"  data-act="${canFloat()?'float':'chats'}">${icon('float',19)}<span>${floating?'Close floating timer':canFloat()?'Float timer':'Split screen help'}</span></button></div>
  </div></div></section>`;
 }
 // Paint only the clock into a local video stream. No chat content, camera or microphone is used.
@@ -552,7 +806,7 @@ function tick(){
   db.sessions.push({date:keyOf(new Date(t.end)),min:t.minutes});
   db.timer=blankTimer(t.minutes,t.task);save();
   if(page==='focus'||page==='stats')render();else tick();
-  notice('Focus session complete');return;
+  finishAlarm(t);return;
  }
  if($('#time')){
   const pct=100*s/(t.minutes*60);
@@ -566,7 +820,14 @@ function tick(){
 
 function render(){
  navigation();
- view.innerHTML=({home,calendar,tasks,stats,focus})[page]();
+ // Keep the chat frame and any unsent draft attached while the timer changes.
+ if(page==='focus' && view.querySelector('#focus-chat')){
+  const next=document.createElement('template');next.innerHTML=focus();
+  for(const cls of ['.page-head','.focus-panel'])view.querySelector(cls).replaceWith(next.content.querySelector(cls));
+ }else{
+  view.innerHTML=({home,calendar,tasks,stats,focus})[page]();
+  if(page!=='focus')currentRoom='';
+ }
  tick();
 }
 function route(p){
@@ -732,13 +993,23 @@ document.addEventListener('click',e=>{
  case 'close':sheet.close();return;
  case 'custom':return durationDialog();
  case 'length':return setDuration(Number(i));
- case 'reset':db.timer=blankTimer(db.timer.minutes,db.timer.task);save();break;
+ case 'reset':disarm();db.timer=blankTimer(db.timer.minutes,db.timer.task);save();break;
  case 'timer':return toggleTimer();
  case 'chats':return chatSettings();
+ case 'discord':return openRoom();
+ case 'join-room':return roomCommand(b.dataset.signed==='yes'?'logout':'login');
+ case 'room-edit':return openRoom(true);
+ case 'reload-room':return openRoom(false,currentRoom);
+ case 'close-room':return closeRoom();
+ case 'forget-room':try{localStorage.removeItem(roomKey)}catch{}return openRoom(true);
+ case 'messenger':return personalChats();
+ case 'personal-float':sheet.close();return toggleFloat();
+ case 'music':if(db.timer.end&&!armedUntil&&alarmPrefs().volume){armAlarm();render()}return soundMenu();
+ case 'listen':return previewMusic();
  case 'float':return toggleFloat();
  case 'export':exportData();return;
  case 'import':$('#restore').click();return;
- case 'confirm-restore':if(pendingRestore){db=pendingRestore;pendingRestore=null;save();sheet.close();route('home');notice('Backup restored')}return;
+ case 'confirm-restore':if(pendingRestore){disarm();db=pendingRestore;pendingRestore=null;save();sheet.close();route('home');notice('Backup restored')}return;
  case 'install':deferredInstall?.prompt();deferredInstall=null;sheet.close();return;
  default:return;
  }
@@ -746,12 +1017,21 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('input',e=>{
  if(e.target.closest('#duration-form'))durationValue();
+ if(e.target.id==='volume'){
+  const v=+e.target.value;
+  $('#loudness').textContent=v?v+'%':'Muted';
+  if(audition)audition.gain.gain.value=v/100;
+  if(!v)stopPreview();
+  $('[data-act="listen"]').disabled=!v;
+ }
+ if(e.target.closest('#room-form'))$('#channel-error').textContent='';
  if(e.target.closest('#name-form'))e.target.setCustomValidity('');
  if(e.target.id==='query'){query=e.target.value;$('#results').innerHTML=results()}
  if(e.target.closest('#plan-form'))updateForm();
 });
 document.addEventListener('change',e=>{
  const t=e.target;
+ if(t.id==='tone')stopPreview();
  if(t.dataset.chat){
   db.chatApps=Array.from(sheet.querySelectorAll('input[data-chat]:checked'),n=>n.dataset.chat);
   save();render();return;
@@ -761,6 +1041,10 @@ document.addEventListener('change',e=>{
 });
 document.addEventListener('submit',e=>{
  e.preventDefault();
+ if(e.target.id==='room-form')return connectRoom(e.target);
+ if(e.target.id==='music-form'){
+  stopPreview();db.alarm=musicChoice();save();sheet.close();armAlarm();render();return;
+ }
  if(e.target.id==='duration-form'){
   const m=durationValue();
   if(m){sheet.close();setDuration(m)}
@@ -780,6 +1064,7 @@ document.addEventListener('submit',e=>{
  save();sheet.close();render();notice('Settings saved');
  }
 });
+sheet.addEventListener('close',stopPreview);
 sheet.addEventListener('click',e=>{
  if(e.target!==sheet)return;
  const r=sheet.getBoundingClientRect();
@@ -788,14 +1073,28 @@ sheet.addEventListener('click',e=>{
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredInstall=e});
 window.addEventListener('appinstalled',()=>{deferredInstall=null;notice('moove installed')});
 window.addEventListener('storage',e=>{
- if(e.key===STORE&&e.newValue){db=JSON.parse(e.newValue);if(undo){undo=null;$('#toast').hidden=true;}if(sheet.open){sheet.close();notice('Plans changed in another tab')}render()}
+ if(e.key===STORE&&e.newValue){
+ const updated=JSON.parse(e.newValue);
+ if(armedUntil&&updated.timer.end!==armedUntil&&!ringDialog){
+  const ended=armedUntil===db.timer.end&&!updated.timer.end&&Date.now()>=armedUntil&&updated.sessions.length>db.sessions.length;
+  if(ended)finishAlarm(db.timer);else disarm();
+ }
+ const changed=JSON.stringify(db.alarm)!==JSON.stringify(updated.alarm);
+ db=updated;
+ if(changed&&db.timer.end&&soundContext)armAlarm();
+ if(undo){undo=null;$('#toast').hidden=true;}if(sheet.open){sheet.close();notice('Plans changed in another tab')}render()}
 });
 function refresh(){
  const d=localDay();if(d!==today){if(selected===today)selected=d;today=d;render()}
  tick();
 }
 window.addEventListener('pageshow',refresh);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
+document.addEventListener('visibilitychange',()=>{
+ if(!document.hidden){
+  refresh();
+  if(db.timer.end&&armedUntil&&soundContext&&Math.abs((alarmSound.start-soundContext.currentTime)-(armedUntil-Date.now())/1000)>.6)armAlarm();
+ }
+});
 setInterval(refresh,1000);
 function statusText(msg){ready=msg;document.querySelectorAll('.status').forEach(el=>el.textContent=msg)}
 async function offline(){
